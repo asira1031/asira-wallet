@@ -262,6 +262,12 @@ function requireKyc(route: string) {
                   locked: true,
                 },
                 {
+                  label: "Trading",
+                  icon: "↗",
+                  route: "/manny-pay/trading",
+                  locked: true,
+                },
+                {
                   label: "Refer & Earn",
                   icon: "🧍‍♀️💸",
                   route: "/manny-pay/refer-earn",
