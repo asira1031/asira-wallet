@@ -132,6 +132,10 @@ function requireKyc(route: string) {
   //   return;
   // }
 
+    if (route === "https://www.metawalletapp.app/dashboard/trade") {
+      window.location.assign(route);
+      return;
+    }
     router.push(route);
   }
 
@@ -262,9 +266,9 @@ function requireKyc(route: string) {
                   locked: true,
                 },
                 {
-                  label: "Trading",
+                  label: "Trade · CryptoWallet",
                   icon: "↗",
-                  route: "/manny-pay/trading",
+                  route: "https://www.metawalletapp.app/dashboard/trade",
                   locked: true,
                 },
                 {
