@@ -8,7 +8,7 @@ export function readTradeCookie(request:Request){return(request.headers.get("coo
 export async function verifiedTradeWallet(request:Request){const token=readTradeCookie(request);if(!/^[a-f0-9]{64}$/.test(token))return null;const r=await database().rpc("paymoney_resolve_trade_session",{p_token_hash:hash(token)});if(r.error)throw Error("WALLET_SESSION_UNAVAILABLE");const wallet=r.data?.walletId;return typeof wallet==="string"&&/^[A-Za-z0-9_-]{3,100}$/.test(wallet)?wallet:null;}
 export async function tradeSessionRoute(request:Request){
  const origin=process.env.PAYMONEY_APP_ORIGIN;if(!origin||!origin.startsWith("https://"))return Response.json({error:"PAYMONEY_APP_ORIGIN_REQUIRED"},{status:503});
- if(request.method!=="GET"&&(!["https://www.manny-pay.com","https://manny-pay.com"].includes(request.headers.get("origin")||"")))return Response.json({error:"ORIGIN_DENIED"},{status:403});
+ if(request.method!=="GET"&&(!["https://www.manny-pay.com","https://manny-pay.com","https://paymoney.dev"].includes(request.headers.get("origin")||"")))return Response.json({error:"ORIGIN_DENIED"},{status:403});
  const headers={"cache-control":"no-store"};
  try{
   if(request.method==="GET"){const wallet=await verifiedTradeWallet(request);return Response.json({authenticated:!!wallet,walletId:wallet},{status:wallet?200:401,headers});}

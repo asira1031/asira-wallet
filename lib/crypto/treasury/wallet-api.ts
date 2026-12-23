@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {walletDatabase} from "./wallet-db";
 import {verifiedTradeWallet,tradeSessionRoute} from "./session";
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
-const origins=["https://www.manny-pay.com","https://manny-pay.com"];
+const origins=["https://www.manny-pay.com","https://manny-pay.com","https://paymoney.dev"];
 async function input(request:Request){if(!origins.includes(request.headers.get("origin")||""))throw Error("ORIGIN_DENIED");const raw=await request.text();if(Buffer.byteLength(raw)>4096)throw Error("INVALID_REQUEST");const b=JSON.parse(raw);if(!b||typeof b!=="object"||Array.isArray(b))throw Error("INVALID_REQUEST");return b as Record<string,unknown>;}
 export async function walletApi(request:Request,action:"overview"|"transfer"|"signup"|"cash-in"|"history"){
  try{
