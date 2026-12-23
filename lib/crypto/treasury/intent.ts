@@ -1,0 +1,1 @@
+export type ExecutionIntent={orderId:string;ownerId:string;walletId:string;asset:"ETH:1"|"USDT:1"|"USDC:1"|"WBTC:1";side:"BUY"|"SELL";amountAtomic:string;phpMinor?:string;feeMinor?:string;treasury:string;customer:string;nonce:number;submissionReference:string;createdAt:string};

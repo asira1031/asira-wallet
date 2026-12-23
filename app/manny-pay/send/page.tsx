@@ -6,14 +6,17 @@ export default function SendMoneyPage() {
   const [receiverWalletId, setReceiverWalletId] = useState("");
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
+  const [transferKey,setTransferKey]=useState("");
 
   async function handleSend() {
     setMessage("");
 
+    const key=transferKey||"pm-send-"+crypto.randomUUID();setTransferKey(key);
     const res = await fetch("/api/manny-pay/send-money", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "idempotency-key": key,
       },
       body: JSON.stringify({ receiverWalletId, amount }),
     });
@@ -26,6 +29,7 @@ export default function SendMoneyPage() {
     }
 
     setMessage(`✅ Sent successfully. Reference: ${data.reference}`);
+    setTransferKey("");
     setReceiverWalletId("");
     setAmount("");
   }

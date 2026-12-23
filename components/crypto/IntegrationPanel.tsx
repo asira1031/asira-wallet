@@ -1,0 +1,64 @@
+"use client";
+import {useEffect,useRef,useState} from "react";
+type Asset="ETH:1"|"USDT:1"|"USDC:1"|"WBTC:1";
+type Quote={id:string;asset:Asset;side:"BUY"|"SELL";crypto_atomic:string;php_minor:string;fee_minor:string;expires_at:string};
+type Order={id:string;state:string;side?:"BUY"|"SELL";asset?:Asset};
+type Recovery={quoteId:string;key:string;orderId?:string};
+type Balance={asset:string;available:string;held:string};
+
+const decimals:Record<Asset,number>={"ETH:1":18,"USDT:1":6,"USDC:1":6,"WBTC:1":8};
+const money=(s:string)=>{const n=BigInt(s);return `₱${(n/BigInt(100)).toLocaleString("en-PH")}.${(n%BigInt(100)).toString().padStart(2,"0")}`;};
+function atomic(amount:string,asset:Asset){
+ const d=decimals[asset];if(!new RegExp(`^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,${d}})?$`).test(amount))throw Error("Enter a valid crypto amount.");
+ const [a,b=""]=amount.split(".");const n=BigInt(a)*BigInt(10)**BigInt(d)+BigInt(b.padEnd(d,"0"));if(n<=BigInt(0))throw Error("Enter an amount above zero.");return n.toString();
+}
+export default function IntegrationPanel({apiBase="/api/crypto/treasury",accountWalletId="native"}:{apiBase?:string;accountWalletId?:string}={}){
+ const recoveryKey="paymoney_crypto_order_recovery_v1:"+accountWalletId;
+ const [available,setAvailable]=useState(false),[environment,setEnvironment]=useState(""),[balances,setBalances]=useState<Balance[]>([]);
+ const [asset,setAsset]=useState<Asset>("ETH:1"),[side,setSide]=useState<"BUY"|"SELL">("BUY"),[amount,setAmount]=useState("");
+ const [quote,setQuote]=useState<Quote|null>(null),[order,setOrder]=useState<Order|null>(null),[recovery,setRecovery]=useState<Recovery|null>(null);
+ const [notice,setNotice]=useState("Checking trading connection…"),[busy,setBusy]=useState(false),[now,setNow]=useState(Date.now());const lock=useRef(false),recoveryRef=useRef<Recovery|null>(null);
+ const [signing,setSigning]=useState<{intent:{orderId:string};ticket:unknown}|null>(null),signingRef=useRef<typeof signing>(null),popup=useRef<Window|null>(null);
+ useEffect(()=>{const receive=async(event:MessageEvent)=>{if(event.origin!=="https://www.metawalletapp.app"||event.source!==popup.current||!signingRef.current)return;
+  if(event.data?.type==="CW_EXECUTION_READY")popup.current?.postMessage({type:"PAYMONEY_EXECUTION_TICKET",ticket:signingRef.current.ticket},"https://www.metawalletapp.app");
+  if(event.data?.type==="CW_EXECUTION_SUBMITTED"&&event.data.orderId===signingRef.current.intent.orderId&&/^0x[a-f0-9]{64}$/i.test(event.data.transactionHash||"")){
+   try{const result=await api("receipt",{id:event.data.orderId,transactionHash:event.data.transactionHash});acceptOrder(result.order);setNotice("Transfer recorded. Waiting for the original network confirmation before PHP settlement.");}catch(e){setNotice(e instanceof Error?e.message:"Keep the original hash and check this order.");}
+  }
+ };window.addEventListener("message",receive);return()=>window.removeEventListener("message",receive);},[]);
+ async function api(operation:string,body?:unknown,key?:string){
+
+  const r=await fetch(`${apiBase}/${operation}`,{method:body===undefined?"GET":"POST",cache:"no-store",credentials:"same-origin",headers:{"content-type":"application/json",...(key?{"idempotency-key":key}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  const data=await r.json();if(!r.ok){if(data.order?.id&&recoveryRef.current){saveRecovery({...recoveryRef.current,orderId:data.order.id});setOrder(data.order);}throw Error(data.error?.message||data.error?.code||"Trading request unavailable.");}return data;
+ }
+ function saveRecovery(value:Recovery|null){recoveryRef.current=value;setRecovery(value);if(value)sessionStorage.setItem(recoveryKey,JSON.stringify(value));else sessionStorage.removeItem(recoveryKey);}
+ async function refreshBalance(){try{const data=await api("balance");setBalances(data.balances||[]);}catch{setBalances([]);}}
+ useEffect(()=>{
+  try{const saved=JSON.parse(sessionStorage.getItem(recoveryKey)||"null");if(saved&&typeof saved.quoteId==="string"&&typeof saved.key==="string"){setRecovery(saved);recoveryRef.current=saved;}}catch{/* Invalid local references never authorize an order. */}
+  let active=true;void fetch(apiBase+"/status",{cache:"no-store"}).then(async r=>{const data=await r.json();if(!active)return;if(r.ok&&data.available===true){setAvailable(true);setEnvironment(data.environment||"");setNotice(data.simulated?"Sandbox connected. Test funds only.":"Trading connected.");void refreshBalance();}else setNotice("Trading connection is not active. Your wallet has not been charged.");}).catch(()=>{if(active)setNotice("Trading connection is unavailable. Your wallet has not been charged.");});
+  void refreshBalance();const connection=setInterval(()=>{void fetch(apiBase+"/status",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(active){setAvailable(data.available===true);setEnvironment(data.environment||"");}}).catch(()=>{});if(recoveryRef.current?.orderId)void api("query",{id:recoveryRef.current.orderId}).then(data=>acceptOrder(data.order)).catch(()=>{});},15000);
+  const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{active=false;clearInterval(timer);clearInterval(connection);};
+ // A server-verified session and server quotes remain authoritative.
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[]);
+ function acceptOrder(next:Order){setOrder(next);if(["COMPLETED","FAILED"].includes(next.state)){saveRecovery(null);setQuote(null);setSigning(null);signingRef.current=null;void refreshBalance();}setNotice(next.state==="COMPLETED"?"Order settled. Your account balances have been refreshed.":next.state==="FAILED"?"Order closed. Check your updated available and held balances.":next.side==="BUY"&&next.state==="RESERVED"?"PHP reserved. Waiting for the Pay Money treasury transfer; you may cancel before signing starts.":"Order is being verified. Check its status before another trade.");}
+ async function perform(action:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);try{await action();}catch(e){setNotice(e instanceof Error?e.message:"Request unavailable. Check your original order before retrying.");}finally{lock.current=false;setBusy(false);}}
+ function requestQuote(){void perform(async()=>{if(recovery)throw Error("Check the existing order before starting another trade.");setOrder(null);setQuote(null);const data=await api("quote",{side,asset,cryptoAtomic:atomic(amount,asset)});setQuote(data.quote);setNow(Date.now());setNotice("Review the exact PHP amount and fee before confirming.");});}
+ function confirm(){void perform(async()=>{if(!quote||Date.parse(quote.expires_at)<=Date.now())throw Error("Quote expired. Request a new quote.");const saved={quoteId:quote.id,key:`pm-${crypto.randomUUID()}`};saveRecovery(saved);const data=await api("orders",{quoteId:quote.id},saved.key);if(data.order?.id){saveRecovery({...saved,orderId:data.order.id});acceptOrder(data.order);}});}
+ function check(){void perform(async()=>{if(!recovery)return;const data=recovery.orderId?await api("query",{id:recovery.orderId}):await api("orders",{quoteId:recovery.quoteId},recovery.key);if(data.order?.id){saveRecovery({...recovery,orderId:data.order.id});acceptOrder(data.order);}});}
+ function cancel(){void perform(async()=>{if(!recovery?.orderId)return;const data=await api("cancel",{id:recovery.orderId});acceptOrder(data.order);});}
+ function prepareSell(){void perform(async()=>{if(!recovery?.orderId)return;const data=await api("sign",{id:recovery.orderId});setSigning(data);signingRef.current=data;acceptOrder(data.order);setNotice("Open CryptoWallet to review and sign your sale. Your private key stays there.");});}
+ const phpBalance=balances.find(x=>x.asset==="PHP"),expired=quote?Date.parse(quote.expires_at)<=now:false;
+ const button="rounded-xl px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-40";
+ return <section className="mb-6 rounded-[28px] border border-cyan-300/20 bg-[#0c1b31] p-5 sm:p-6" aria-labelledby="crypto-wallet-heading">
+  <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-cyan-200">Powered by CryptoWallet</p><h2 id="crypto-wallet-heading" className="mt-2 text-xl font-bold">Buy and sell with your Pay Money PHP balance</h2></div><span className="rounded-full bg-white/10 px-3 py-1.5 text-xs">{available?(environment==="sandbox"?"Sandbox · Test funds":"Connected"):"Not connected"}</span></div>
+  {environment==="sandbox"&&<p className="mt-3 rounded-xl bg-amber-300/10 p-3 text-sm text-amber-200">Test environment. These orders do not use your real Pay Money funds or move real crypto.</p>}
+  <div className="mt-4 grid gap-4 sm:grid-cols-2"><div className="rounded-xl bg-white/5 p-4"><p className="text-sm text-white/60">Available PHP</p><p className="mt-1 text-2xl font-bold">{phpBalance?money(phpBalance.available):"—"}</p><p className="mt-1 text-xs text-white/50">Held: {phpBalance?money(phpBalance.held):"—"}</p></div><div className="rounded-xl bg-white/5 p-4"><p className="text-sm text-white/60">Crypto holdings</p>{balances.filter(x=>x.asset!=="PHP").map(x=><p key={x.asset} className="mt-1 break-all text-sm">{x.asset.split(":")[0]}: {(Number(x.available)/10**decimals[x.asset as Asset]).toLocaleString("en-US",{maximumFractionDigits:8})}</p>)}{!balances.some(x=>x.asset!=="PHP")&&<p className="mt-1 text-sm">—</p>}</div></div>
+  <div className="mt-5 flex gap-2">{(["BUY","SELL"] as const).map(x=><button type="button" key={x} disabled={busy||!!recovery} onClick={()=>{setSide(x);setQuote(null);}} aria-pressed={side===x} className={`${button} ${side===x?"bg-cyan-300 text-[#071326]":"bg-white/10"}`}>{x==="BUY"?"Buy crypto":"Sell to PHP"}</button>)}</div>
+  <div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-sm">Crypto asset<select value={asset} disabled={busy||!!recovery} onChange={e=>{setAsset(e.target.value as Asset);setQuote(null);}} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#071326] p-3">{Object.keys(decimals).map(x=><option key={x} value={x}>{x.split(":")[0]} · Ethereum</option>)}</select></label><label className="text-sm">{asset.split(":")[0]} amount<input value={amount} disabled={busy||!!recovery} onChange={e=>{setAmount(e.target.value);setQuote(null);}} inputMode="decimal" placeholder="0.00" className="mt-2 block w-full rounded-xl border border-white/15 bg-[#071326] p-3"/></label></div>
+  <button type="button" disabled={!available||busy||!!recovery||!amount} onClick={requestQuote} className={`${button} mt-4 w-full bg-blue-600`}>{busy?"Checking…":"Get quote"}</button>
+  {quote&&<div className="mt-4 rounded-xl border border-cyan-300/25 bg-white/5 p-4"><h3 className="font-bold">Review {quote.side==="BUY"?"purchase":"sale"}</h3><p className="mt-2 text-sm">Principal: {money(quote.php_minor)}</p><p className="mt-1 text-sm">Fee: {money(quote.fee_minor)}</p><p className="mt-2 font-bold">{quote.side==="BUY"?"Total PHP debit":"Net PHP received"}: {money((quote.side==="BUY"?BigInt(quote.php_minor)+BigInt(quote.fee_minor):BigInt(quote.php_minor)-BigInt(quote.fee_minor)).toString())}</p><p className="mt-2 text-xs">{expired?"Quote expired":`Expires in ${Math.max(0,Math.ceil((Date.parse(quote.expires_at)-now)/1000))} seconds`}</p><button type="button" onClick={confirm} disabled={busy||expired||!!recovery} className={`${button} mt-3 w-full bg-cyan-300 text-[#071326]`}>Confirm {quote.side==="BUY"?"buy":"sell"}</button></div>}
+  {recovery&&<div className="mt-4 rounded-xl border border-amber-300/30 p-4"><p className="break-all text-sm">{order?.state||"Order status needs verification"}{recovery.orderId?` · ${recovery.orderId}`:""}</p><button type="button" onClick={check} disabled={busy} className={`${button} mt-3 bg-white/10`}>Check existing order</button>{order?.state==="RESERVED"&&<button type="button" onClick={cancel} disabled={busy} className={`${button} mt-3 bg-white/10`}>Cancel unsubmitted order</button>}{order?.side==="SELL"&&["RESERVED","SUBMITTED","UNCERTAIN"].includes(order.state)&&<button type="button" onClick={prepareSell} disabled={busy} className={`${button} mt-3 bg-blue-600`}>Prepare sale signature</button>}{signing&&<button type="button" disabled={busy} onClick={()=>{popup.current=window.open("https://www.metawalletapp.app/partner/paymoney/execute?origin="+encodeURIComponent(window.location.origin),"paymoney-sale-signing","popup,width=520,height=780");if(!popup.current)setNotice("Allow the CryptoWallet signing popup.");}} className={`${button} mt-3 bg-cyan-300 text-[#071326]`}>Open CryptoWallet signing review</button>}</div>}
+  <p role="status" className="mt-4 text-sm leading-6 text-white/70">{notice}</p>
+  <p className="mt-3 text-xs text-white/45">The practice portfolio below is separate from these account balances.</p>
+ </section>;
+}

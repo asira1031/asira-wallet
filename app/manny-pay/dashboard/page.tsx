@@ -31,55 +31,19 @@ export default function MannyPayDashboard() {
   const savingsAccount = "PAYMONEY-SAV-0000000001";
 
   useEffect(() => {
-    const loggedIn =
-      localStorage.getItem("manny_pay_logged_in") ||
-      localStorage.getItem("manny_pay_wallet_logged_in");
-
-    if (loggedIn !== "yes") {
-      router.push("/manny-pay/login");
-      return;
-    }
-
-    const savedUserName =
-      localStorage.getItem("manny_pay_full_name") ||
-      localStorage.getItem("manny_pay_wallet_full_name") ||
-      "Pay Money User";
-
-    const userName =
-      savedUserName === "Manny Pay User" || savedUserName === "Manny User"
-        ? "Pay Money User"
-        : savedUserName;
-
-    if (userName !== savedUserName) {
-      localStorage.setItem("manny_pay_full_name", userName);
-      localStorage.setItem("manny_pay_wallet_full_name", userName);
-    }
-
-    const userPhone =
-      localStorage.getItem("manny_pay_phone") ||
-      localStorage.getItem("manny_pay_wallet_phone") ||
-      "";
-
-    const userEmail =
-      localStorage.getItem("manny_pay_email") ||
-      localStorage.getItem("manny_pay_wallet_email") ||
-      "";
-
-    setFullName(userName);
-    setPhone(userPhone);
-    setEmail(userEmail);
-
-    const savedBalance =
-      localStorage.getItem(`manny_pay_balance_${userPhone}`) ||
-      localStorage.getItem(`manny_pay_wallet_balance_${userPhone}`) ||
-      "0";
-
-    setBalance(Number(savedBalance));
-
-    const stored = localStorage.getItem("manny_pay_transactions");
-    setTransactions(stored ? JSON.parse(stored) : []);
-
-    loadKycStatus(userEmail);
+    let active=true;
+    const load=async()=>{
+      try {
+        const response=await fetch("/api/manny-pay/wallet",{credentials:"same-origin",cache:"no-store"});
+        if(response.status===401){router.push("/manny-pay/login");return;}
+        const data=await response.json();if(!response.ok||!data.ok||!active)return;
+        setFullName(data.wallet.fullName||"Pay Money User");setPhone(data.wallet.mobile||"");setEmail(data.wallet.email||"");
+        setBalance(Number(data.wallet.balanceMinor)/100);
+        setTransactions((data.transactions||[]).map((t:{id:string;type:string;amount:string;status:string;created_at:string;title:string})=>({id:t.id,type:t.type,amount:Number(t.amount),status:t.status,createdAt:t.created_at,method:t.title||"Wallet"})));
+      } catch { /* Keep the last verified display; no browser value changes money. */ }
+    };
+    void load();const timer=setInterval(()=>void load(),15000);
+    return()=>{active=false;clearInterval(timer);};
   }, [router]);
 
   async function loadKycStatus(userEmail: string) {
@@ -132,14 +96,15 @@ function requireKyc(route: string) {
   //   return;
   // }
 
-    if (route === "https://www.metawalletapp.app/dashboard/trade") {
+    if (route === "/manny-pay/trading") {
       window.location.assign(route);
       return;
     }
     router.push(route);
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    await fetch("/api/crypto/trade-session",{method:"DELETE",credentials:"same-origin"}).catch(()=>null);
     localStorage.removeItem("manny_pay_logged_in");
     localStorage.removeItem("manny_pay_wallet_logged_in");
     router.push("/manny-pay/login");
@@ -268,7 +233,7 @@ function requireKyc(route: string) {
                 {
                   label: "Trade · CryptoWallet",
                   icon: "↗",
-                  route: "https://www.metawalletapp.app/dashboard/trade",
+                  route: "/manny-pay/trading",
                   locked: true,
                 },
                 {

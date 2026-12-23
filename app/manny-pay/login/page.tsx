@@ -10,26 +10,16 @@ export default function MannyPayLoginPage() {
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
 
-  function handleLogin() {
-    if (!phone || !pin) {
-      alert("Enter phone number and PIN");
-      return;
-    }
-
-    if (pin.length !== 6) {
-      alert("PIN must be 6 digits");
-      return;
-    }
-
-    localStorage.setItem("manny_pay_logged_in", "yes");
-    localStorage.setItem("manny_pay_phone", phone);
-
-    localStorage.setItem(
-      "manny_pay_full_name",
-      localStorage.getItem("manny_pay_full_name") || "Pay Money User"
-    );
-
-    router.push("/manny-pay/dashboard");
+  async function handleLogin() {
+    if (!/^\+?[0-9]{10,15}$/.test(phone) || !/^[0-9]{6}$/.test(pin)) { alert("Enter a valid phone number and six-digit PIN."); return; }
+    const submittedPin=pin;setPin("");
+    try {
+      const response=await fetch("/api/manny-pay/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({phone,pin:submittedPin})});
+      const data=await response.json();if(!response.ok||!data.ok){alert(data.message||"Unable to sign in.");return;}
+      localStorage.setItem("manny_pay_logged_in","yes");localStorage.setItem("manny_pay_phone",data.wallet.mobile||phone);
+      localStorage.setItem("manny_pay_full_name",data.wallet.fullName||"Pay Money User");
+      router.push("/manny-pay/dashboard");
+    } catch { alert("Sign-in service unavailable. Please try again."); }
   }
 
   return (
@@ -99,8 +89,7 @@ export default function MannyPayLoginPage() {
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-black/30 p-4 text-sm text-white/50">
-            Biometric login and OTP verification will activate during production
-            integration.
+            Sign in with your registered wallet PIN. Your balance is verified by the server.
           </div>
 
           <button

@@ -1,165 +1,80 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-
-type WalletTransaction = {
-  id: string;
-  type: string;
-  amount: number;
-  method: string;
-  status: string;
-  createdAt: string;
-  recipient?: string;
-  note?: string;
-};
+import { useState } from "react";
 
 export default function SendMoneyPage() {
-  const router = useRouter();
-
-  const [recipient, setRecipient] = useState("");
+  const [receiverWalletId, setReceiverWalletId] = useState("");
   const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
-  const [balance, setBalance] = useState(0);
+  const [transferKey,setTransferKey]=useState("");
 
-  useEffect(() => {
-    const currentBalance = Number(
-      localStorage.getItem("manny_pay_wallet_balance") || "0"
-    );
-
-    setBalance(currentBalance);
-  }, []);
-
-  function handleContinue(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSend() {
     setMessage("");
 
-    if (!recipient || !amount || Number(amount) <= 0) {
-      setMessage("Please enter recipient and valid amount.");
+    const key=transferKey||"pm-send-"+crypto.randomUUID();setTransferKey(key);
+    const res = await fetch("/api/manny-pay/send-money", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "idempotency-key": key,
+      },
+      body: JSON.stringify({ receiverWalletId, amount }),
+    });
+
+    const data = await res.json();
+
+    if (!data.ok) {
+      setMessage(`❌ ${data.message}`);
       return;
     }
 
-    const sendAmount = Number(amount);
-
-    if (sendAmount > balance) {
-      setMessage("Insufficient wallet balance.");
-      return;
-    }
-
-    const updatedBalance = balance - sendAmount;
-
-    localStorage.setItem("manny_pay_wallet_balance", updatedBalance.toString());
-
-    const transaction: WalletTransaction = {
-      id: `AW-SEND-${Date.now()}`,
-      type: "Send Money",
-      amount: sendAmount,
-      method: "Wallet Transfer",
-      status: "Completed",
-      recipient,
-      note,
-      createdAt: new Date().toISOString(),
-    };
-
-    const existing = localStorage.getItem("manny_pay_wallet_transactions");
-    const transactions: WalletTransaction[] = existing
-      ? JSON.parse(existing)
-      : [];
-
-    localStorage.setItem(
-      "manny_pay_wallet_transactions",
-      JSON.stringify([transaction, ...transactions])
-    );
-
-    alert(`Money sent: ₱${sendAmount.toLocaleString()} to ${recipient}`);
-    router.push("/manny-pay/dashboard");
+    setMessage(`✅ Sent successfully. Reference: ${data.reference}`);
+    setTransferKey("");
+    setReceiverWalletId("");
+    setAmount("");
   }
 
   return (
-    <main className="min-h-screen bg-white px-6 py-8 text-black">
-      <form onSubmit={handleContinue} className="mx-auto max-w-sm">
-        <div className="mb-8 flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            className="text-3xl"
-          >
-            ←
-          </button>
+    <main className="min-h-screen bg-black text-white p-6">
+      <div className="max-w-md mx-auto">
+        <h1 className="text-3xl font-bold">Send Money</h1>
+        <p className="text-white/40 mt-2">Wallet-to-wallet transfer</p>
 
-          <h1 className="text-xl font-semibold">Send money</h1>
-        </div>
-
-        <div className="mb-6 rounded-3xl bg-emerald-50 p-5">
-          <p className="text-sm text-gray-500">Available Balance</p>
-          <h2 className="mt-1 text-3xl font-bold">
-            ₱{balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-          </h2>
-        </div>
-
-        <p className="mb-4 text-sm font-semibold tracking-widest text-gray-500">
-          MY FAVORITES
-        </p>
-
-        <div className="mb-8 rounded-2xl border border-dashed border-gray-300 px-5 py-4 text-gray-500">
-          Complete a transaction
-          <br />
-          to add it to your favorites
-        </div>
-
-        <div className="mb-4 rounded-2xl bg-gray-100 px-4 py-3">
-          <label className="block text-sm font-semibold text-emerald-600">
-            Recipient
-          </label>
-
+        <div className="mt-8">
+          <p className="text-sm text-white/50 mb-3">Receiver Wallet ID</p>
           <input
-            value={recipient}
-            onChange={(e) => setRecipient(e.target.value)}
-            className="w-full bg-transparent text-lg outline-none"
-            placeholder="Mobile number, wallet ID, or name"
+            value={receiverWalletId}
+            onChange={(e) => setReceiverWalletId(e.target.value)}
+            placeholder="AW-CLIENT-0002"
+            className="w-full rounded-2xl bg-white/5 border border-white/10 p-4 outline-none"
           />
         </div>
 
-        <div className="mb-2 rounded-2xl bg-gray-100 px-4 py-3">
-          <label className="block text-sm font-semibold text-emerald-600">
-            Amount
-          </label>
-
+        <div className="mt-6">
+          <p className="text-sm text-white/50 mb-3">Amount</p>
           <input
             value={amount}
-            onChange={(e) =>
-              setAmount(e.target.value.replace(/[^0-9.]/g, ""))
-            }
-            className="w-full bg-transparent text-lg outline-none"
+            onChange={(e) => setAmount(e.target.value)}
             placeholder="Enter amount"
-            inputMode="decimal"
+            type="number"
+            className="w-full rounded-2xl bg-white/5 border border-white/10 p-4 outline-none text-2xl"
           />
         </div>
 
-        <p className="mb-4 px-4 text-sm text-gray-500">
-          Send money using your Pay Money Wallet balance.
-        </p>
+        {message && (
+          <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm">
+            {message}
+          </div>
+        )}
 
-        <div className="mb-6 rounded-2xl bg-gray-100 px-4 py-3">
-          <label className="block text-sm font-semibold text-emerald-600">
-            Note (Optional)
-          </label>
-
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            className="w-full bg-transparent text-lg outline-none"
-            placeholder="Add a note"
-          />
-        </div>
-
-        {message && <p className="mb-4 text-sm text-red-600">{message}</p>}
-
-        <button className="w-full rounded-2xl bg-emerald-500 py-4 font-bold text-black">
-          Continue
+        <button
+          onClick={handleSend}
+          disabled={!receiverWalletId || !amount || Number(amount) <= 0}
+          className="w-full mt-8 rounded-2xl bg-emerald-500 text-black py-4 font-bold disabled:opacity-50"
+        >
+          Send Money
         </button>
-      </form>
+      </div>
     </main>
   );
 }
