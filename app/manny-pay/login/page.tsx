@@ -62,6 +62,8 @@ export default function MannyPayLoginPage() {
             />
           </div>
 
+          <button type="button" onClick={() => router.push("/manny-pay/forgot-pin")} className="block w-full text-right text-sm text-blue-400 hover:text-blue-300">Forgot PIN?</button>
+
           <button
             type="button"
             onClick={handleLogin}
@@ -99,6 +101,7 @@ export default function MannyPayLoginPage() {
           >
             Create Wallet Account
           </button>
+          <button type="button" onClick={() => router.push("/admin-access")} className="w-full rounded-xl border border-white/20 py-3 text-sm text-white hover:bg-white/10">Admin Login</button>
         </div>
       </div>
     </main>

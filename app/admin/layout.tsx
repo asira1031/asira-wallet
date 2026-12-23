@@ -1,65 +1,13 @@
 "use client";
-
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const router = useRouter();
-  const [checking, setChecking] = useState(true);
-
-  useEffect(() => {
-    const loggedIn =
-      localStorage.getItem("manny_pay_logged_in") ||
-      localStorage.getItem("manny_pay_wallet_logged_in");
-
-    if (loggedIn !== "yes") {
-      router.push("/manny-pay/login");
-      return;
-    }
-
-    setChecking(false);
-  }, [router]);
-
-  function handleLogout() {
-    localStorage.removeItem("manny_pay_logged_in");
-    localStorage.removeItem("manny_pay_wallet_logged_in");
-    localStorage.removeItem("manny_pay_phone");
-    localStorage.removeItem("manny_pay_wallet_phone");
-    localStorage.removeItem("manny_pay_full_name");
-    localStorage.removeItem("manny_pay_wallet_full_name");
-
-    router.push("/manny-pay/login");
-  }
-
-  if (checking) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-black text-white">
-        Checking admin access...
-      </main>
-    );
-  }
-
-  return (
-    <main className="min-h-screen bg-black text-white">
-      <header className="flex items-center justify-between border-b border-white/10 px-6 py-4">
-        <div>
-          <h1 className="text-xl font-bold">Pay Money Admin</h1>
-          <p className="text-sm text-white/50">Control Center</p>
-        </div>
-
-        <button
-          onClick={handleLogout}
-          className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white"
-        >
-          Logout
-        </button>
-      </header>
-
-      {children}
-    </main>
-  );
+const links = [["/admin", "Overview"], ["/admin/users", "User applications"], ["/admin/kyc", "KYC review"], ["/admin/transactions", "Transactions"], ["/admin/settlement", "Settlement"]];
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  const [authorized, setAuthorized] = useState(false), router = useRouter(), path = usePathname();
+  useEffect(() => { let active = true; setAuthorized(false); fetch("/api/manny-pay/admin/session", { cache: "no-store" }).then(r => r.json()).then(d => { if (!active) return; if (!d.authenticated) router.replace("/admin-access"); else setAuthorized(true); }).catch(() => { if (active) router.replace("/admin-access"); }); return () => { active = false; }; }, [path, router]);
+  async function logout() { await fetch("/api/manny-pay/admin/session", { method: "DELETE" }).catch(() => null); router.replace("/admin-access"); }
+  if (!authorized) return <main className="flex min-h-screen items-center justify-center bg-[#f5f7fb] text-slate-600">Checking admin access...</main>;
+  return <div className="min-h-screen bg-[#f5f7fb] text-[#0a1736] md:flex"><aside className="bg-[#091b40] px-5 py-6 text-white md:sticky md:top-0 md:flex md:h-screen md:w-60 md:shrink-0 md:flex-col"><div className="px-2 text-xl font-bold">Pay <span className="text-red-400">Money</span><p className="mt-1 text-xs font-normal text-blue-200">Admin Control Center</p></div><nav className="mt-7 flex gap-1 overflow-x-auto md:flex-col">{links.map(([href, title]) => <Link key={href} href={href} className={`whitespace-nowrap rounded-xl px-3 py-3 text-sm font-medium ${path === href ? "bg-blue-600 text-white" : "text-blue-100 hover:bg-white/10"}`}>{title}</Link>)}</nav><button onClick={logout} className="mt-5 rounded-xl border border-white/20 px-3 py-3 text-left text-sm text-white md:mt-auto">Sign out</button></aside><main className="min-w-0 flex-1"><header className="border-b border-slate-200 bg-white px-6 py-4 text-sm font-semibold md:px-8">Pay Money Admin</header>{children}</main></div>;
 }
