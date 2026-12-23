@@ -18,6 +18,14 @@ export default function AdminKYCPage() {
   const [records, setRecords] = useState<KYCRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
+  async function secureStorage() {
+    try {
+      const res = await fetch("/api/manny-pay/admin/kyc/storage", { method: "POST" });
+      const data = await res.json();
+      alert(data.ok ? "KYC storage is private. Users can now submit documents." : data.message || "Unable to secure storage.");
+    } catch { alert("Unable to secure storage. Please try again."); }
+  }
+
   async function loadKYC() {
     setLoading(true);
 
@@ -67,6 +75,7 @@ export default function AdminKYCPage() {
       <div className="mx-auto max-w-6xl">
         <h1 className="text-4xl font-black">Pay Money KYC Review</h1>
         <p className="mt-2 text-white/50">Review submitted IDs and selfies.</p>
+        <button onClick={secureStorage} className="mt-4 rounded-xl bg-blue-700 px-5 py-3 font-bold text-white">Make KYC storage private</button>
 
         {loading ? (
           <p className="mt-10 text-white/50">Loading KYC submissions...</p>
@@ -105,31 +114,19 @@ export default function AdminKYCPage() {
 
                 <div className="mt-6 grid gap-4 md:grid-cols-2">
                   <a
-                    href={item.id_front_url}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={`/api/manny-pay/admin/kyc/file?id=${encodeURIComponent(item.id)}&file=id`}
                     className="rounded-2xl bg-white p-3 text-black"
                   >
                     <p className="mb-2 font-bold">Valid ID</p>
-                    <img
-                      src={item.id_front_url}
-                      alt="Valid ID"
-                      className="h-64 w-full rounded-xl object-cover"
-                    />
+                    <p>Download ID document</p>
                   </a>
 
                   <a
-                    href={item.selfie_url}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={`/api/manny-pay/admin/kyc/file?id=${encodeURIComponent(item.id)}&file=selfie`}
                     className="rounded-2xl bg-white p-3 text-black"
                   >
                     <p className="mb-2 font-bold">Selfie</p>
-                    <img
-                      src={item.selfie_url}
-                      alt="Selfie"
-                      className="h-64 w-full rounded-xl object-cover"
-                    />
+                    <p>Download selfie document</p>
                   </a>
                 </div>
 

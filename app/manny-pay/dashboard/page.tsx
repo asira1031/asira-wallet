@@ -39,6 +39,8 @@ export default function MannyPayDashboard() {
         const data=await response.json();if(!response.ok||!data.ok||!active)return;
         setFullName(data.wallet.fullName||"Pay Money User");setPhone(data.wallet.mobile||"");setEmail(data.wallet.email||"");
         setBalance(Number(data.wallet.balanceMinor)/100);
+        const kyc = await fetch("/api/manny-pay/kyc", { cache: "no-store" });
+        if (kyc.ok) { const result = await kyc.json(); if (active && result.ok) setKycStatus(result.status); }
         setTransactions((data.transactions||[]).map((t:{id:string;type:string;amount:string;status:string;created_at:string;title:string})=>({id:t.id,type:t.type,amount:Number(t.amount),status:t.status,createdAt:t.created_at,method:t.title||"Wallet"})));
       } catch { /* Keep the last verified display; no browser value changes money. */ }
     };

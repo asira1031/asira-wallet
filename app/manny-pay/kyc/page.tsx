@@ -30,6 +30,10 @@ export default function KYCPage() {
 
       setLoading(true);
 
+      if (idFile.size > 2 * 1024 * 1024 || selfieFile.size > 2 * 1024 * 1024) {
+        throw new Error("Each file must be 2 MB or smaller.");
+      }
+
       const clientEmail =
   localStorage.getItem("manny_pay_wallet_email") || "guest";
 
@@ -54,7 +58,7 @@ const phone =
         }
       );
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({ ok: false, message: "Upload failed. Please check your connection and file sizes." }));
 
       if (!data.ok) {
         throw new Error(data.message);
@@ -156,7 +160,6 @@ const phone =
 
               <input
                 type="file"
-                accept="image/*"
                 onChange={(e) =>
                   setIdFile(
                     e.target.files?.[0] || null
@@ -173,7 +176,6 @@ const phone =
 
               <input
                 type="file"
-                accept="image/*"
                 onChange={(e) =>
                   setSelfieFile(
                     e.target.files?.[0] || null
@@ -182,6 +184,8 @@ const phone =
                 className="mt-2 w-full"
               />
             </div>
+
+            <p className="text-sm text-gray-500">Any file type is accepted, up to 2 MB per file. An admin will review your documents.</p>
 
             <button
               onClick={handleSubmit}
