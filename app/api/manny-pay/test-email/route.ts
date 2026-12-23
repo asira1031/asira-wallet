@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { admin } from "@/lib/kyc-server";
 
 export const runtime = "nodejs";
 
 const resend = new Resend(process.env.RESEND_API_KEY!);
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    if (!await admin(request)) return NextResponse.json({ ok: false, message: "Admin access required." }, { status: 403 });
     const result = await resend.emails.send({
       from:
         process.env.MANNY_EMAIL_FROM ||

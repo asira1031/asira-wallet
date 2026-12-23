@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { admin, sameOrigin } from "@/lib/kyc-server";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 export async function POST(req: Request) {
   try {
+    if (!sameOrigin(req) || !await admin(req)) {
+      return NextResponse.json({ ok: false, error: "Admin access required." }, { status: 403 });
+    }
     const { to, subject, message } = await req.json();
 
     if (!to || !subject || !message) {
