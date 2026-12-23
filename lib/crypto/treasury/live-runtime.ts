@@ -4,7 +4,7 @@ import {walletDatabase} from "./wallet-db";
 import {verifiedTradeWallet} from "./session";
 import {executionService} from "./execution-client";
 import {issueExecutionTicket} from "./execution-ticket";
-const treasury="0xc47133a6bd653793562a1ea25cb1d3161fbd99cd";
+import {configuredTreasury,runtimeSettings,cryptoFeeAddress} from "./runtime-settings";
 const assets={"ETH:1":{symbol:"ETH",decimals:18},"USDT:1":{symbol:"USDT",decimals:6},"USDC:1":{symbol:"USDC",decimals:6},"WBTC:1":{symbol:"BTC",decimals:8}} as const;
 type Asset=keyof typeof assets;
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"cache-control":"no-store"}});
@@ -55,8 +55,8 @@ export async function liveTreasuryRoute(request:Request,operation:string,verifie
  let knownOrder:unknown;
  try{
   if(operation==="status"&&request.method==="GET"){
-   const r=await walletDatabase().from("paymoney_runtime_settings").select("enabled,signer_verified_at").eq("singleton",true).single();if(r.error)throw Error("RUNTIME_NOT_CONFIGURED");
-   const connected=await connectionReady();return json({available:r.data.enabled===true&&connected,connectionReady:connected,environment:"production",simulated:false,treasury,reason:!connected?"PARTNER_CONNECTION_UNAVAILABLE":r.data.enabled?null:"TREASURY_OWNER_SIGNATURE_REQUIRED"});
+   const settings=await runtimeSettings(),treasury=settings.ethereum_address;
+   const connected=await connectionReady();return json({available:settings.enabled===true&&connected&&!!treasury,connectionReady:connected,environment:"production",simulated:false,treasury,feeAddress:cryptoFeeAddress,reason:!connected?"PARTNER_CONNECTION_UNAVAILABLE":!treasury?"TREASURY_ADDRESS_REQUIRED":settings.enabled?null:"TREASURY_OWNER_SIGNATURE_REQUIRED"});
   }
   if(!["balance","quote","orders","query","cancel","sign","receipt"].includes(operation))return json({error:{code:"NOT_FOUND"}},404);
   if(request.method!==(operation==="balance"?"GET":"POST"))return json({error:{code:"METHOD_NOT_ALLOWED"}},405);
@@ -74,6 +74,7 @@ export async function liveTreasuryRoute(request:Request,operation:string,verifie
    const key=request.headers.get("idempotency-key")||"";if(!uuid(b.quoteId)||!/^[A-Za-z0-9._-]{8,128}$/.test(key))throw Error("INVALID_ORDER_REQUEST");
    const binding=await liveBinding(wallet);const q=await rpc("paymoney_runtime_quote_context",{p_quote:b.quoteId,p_wallet:wallet});
    if(!q)throw Error("INVALID_ORDER_REQUEST");
+   const {address:treasury}=await configuredTreasury();
    const [a,t]=await Promise.all([executionService(wallet,{action:"READ_BACKING",address:binding.address}),executionService(wallet,{action:"READ_BACKING",address:treasury})]);
    const order=await rpc("paymoney_runtime_reserve",{p_wallet:wallet,p_quote:b.quoteId,p_key:key,p_hash:digest({wallet,quoteId:b.quoteId,key}),p_observation:{customer:binding.address,treasury,asset:q.asset,customerAtomic:a.balances.find((x:{asset:string})=>x.asset===q.asset)?.amountAtomic,treasuryAtomic:t.balances.find((x:{asset:string})=>x.asset===q.asset)?.amountAtomic,observedAt:new Date().toISOString()}});
    knownOrder=order;return json({environment:"production",simulated:false,order:{...order,side:q.side,asset:q.asset},signing:order.state==="RESERVED"?(q.side==="BUY"?"TREASURY_OWNER_REQUIRED":"CUSTOMER_WALLET_REQUIRED"):undefined},202);
@@ -88,7 +89,7 @@ export async function liveTreasuryRoute(request:Request,operation:string,verifie
    await rpc("paymoney_runtime_record_hash",{p_order:b.id,p_wallet:wallet,p_hash:b.transactionHash.toLowerCase()});c=await context(b.id,wallet);
   }
   return json({order:{...await reconcile(c),side:c.quote.side,asset:c.quote.asset}});
- }catch(e){const message=e instanceof Error?e.message:"";const safe=["TREASURY_OWNER_SIGNATURE_REQUIRED","VERIFIED_WALLET_BINDING_REQUIRED","INVALID_QUOTE_REQUEST","FRESH_REFERENCE_PRICE_UNAVAILABLE","AMOUNT_OUTSIDE_LIMITS","INVALID_ORDER_REQUEST","TREASURY_OWNER_REQUIRED","TRANSACTION_HASH_REQUIRED"];
+ }catch(e){const message=e instanceof Error?e.message:"";const safe=["TREASURY_ADDRESS_REQUIRED","TREASURY_OWNER_SIGNATURE_REQUIRED","VERIFIED_WALLET_BINDING_REQUIRED","INVALID_QUOTE_REQUEST","FRESH_REFERENCE_PRICE_UNAVAILABLE","AMOUNT_OUTSIDE_LIMITS","INVALID_ORDER_REQUEST","TREASURY_OWNER_REQUIRED","TRANSACTION_HASH_REQUIRED"];
   const sql=["INSUFFICIENT_AUTHORITATIVE_PHP_FUNDS","INVALID_OR_INSUFFICIENT_OBSERVED_BACKING","QUOTE_EXPIRED","CANNOT_RELEASE_SUBMITTED_ORDER","WALLET_ACCESS_HARDENING_REQUIRED","IDEMPOTENCY_CONFLICT"];
   const code=safe.find(x=>message===x)||sql.find(x=>message.includes(x))||"TRADING_UNAVAILABLE_CHECK_ORIGINAL_ORDER";
   return json({error:{code,message:code},order:knownOrder},safe.includes(code)||sql.includes(code)?409:503);
@@ -99,11 +100,17 @@ export async function operatorRuntime(body:Record<string,unknown>){
  if(body.action==="STATUS"){
   return rpc("paymoney_runtime_summary");
  }
+ if(body.action==="NOMINATE_TREASURY"){
+  if(typeof body.address!=="string"||typeof body.walletId!=="string"||!Number.isSafeInteger(body.revision))throw Error("INVALID_TREASURY_NOMINATION");
+  return rpc("paymoney_nominate_treasury",{p_address:body.address,p_wallet:body.walletId,p_expected_revision:body.revision,p_actor:"PAYMONEY_OPERATOR"});
+ }
  if(body.action==="TREASURY_CHALLENGE"){
+  const {address:treasury,revision}=await configuredTreasury();
   const r=await executionService("PAYMONEY-TREASURY",{action:"CREATE_BINDING_CHALLENGE",walletId:"PAYMONEY-TREASURY",address:treasury});const c=r.challenge;
-  if(!c||c.address!==treasury||c.walletId!=="PAYMONEY-TREASURY")throw Error("TREASURY_CHALLENGE_UNAVAILABLE");const saved=await db.from("paymoney_treasury_challenges").insert({id:c.id,challenge:c,expires_at:c.expiresAt});if(saved.error)throw Error("TREASURY_CHALLENGE_UNAVAILABLE");return{challenge:c};
+  if(!c||c.address!==treasury||c.walletId!=="PAYMONEY-TREASURY")throw Error("TREASURY_CHALLENGE_UNAVAILABLE");const saved=await db.from("paymoney_treasury_challenges").insert({id:c.id,challenge:c,expires_at:c.expiresAt,treasury_revision:revision});if(saved.error)throw Error("TREASURY_CHALLENGE_UNAVAILABLE");return{challenge:c};
  }
  if(body.action==="VERIFY_TREASURY"){
+  const {address:treasury}=await configuredTreasury();
   if(!uuid(body.challengeId)||typeof body.signature!=="string"||body.signature.length>512)throw Error("INVALID_TREASURY_PROOF");const r=await db.from("paymoney_treasury_challenges").select("challenge,expires_at,consumed_at").eq("id",body.challengeId).single();if(r.error||r.data.consumed_at||Date.parse(r.data.expires_at)<=Date.now())throw Error("TREASURY_PROOF_EXPIRED");
   const verified=await executionService("PAYMONEY-TREASURY",{action:"VERIFY_BINDING",challenge:r.data.challenge,signature:body.signature});if(verified.proof?.address!==treasury||verified.proof?.challengeId!==body.challengeId)throw Error("TREASURY_PROOF_REJECTED");
   await rpc("paymoney_runtime_activate",{p_challenge:body.challengeId,p_proof_hash:verified.proof.proofHash});return{activated:true,signatureOnly:true,fundsMoved:false};
